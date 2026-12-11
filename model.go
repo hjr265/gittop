@@ -73,6 +73,11 @@ type model struct {
 	healthLoaded  bool
 	healthLoading bool
 
+	// Line stats (lines added and deleted per commit), loaded only when the
+	// Contributors tab ranks by lines. Once loaded, commitsWithFiles holds them.
+	lineStatsLoaded  bool
+	lineStatsLoading bool
+
 	// Options menu.
 	optionsOpen   bool
 	optionsCursor int
@@ -96,6 +101,15 @@ type commitsWithFilesMsg struct {
 	err     error
 }
 
+// commitsWithLinesMsg is sent when a re-scan with file and line stats completes.
+type commitsWithLinesMsg struct {
+	commits []CommitInfo
+	err     error
+}
+
+// needLineStatsMsg asks the model to load line stats, if it has not yet.
+type needLineStatsMsg struct{}
+
 type statsMsg struct {
 	stats []DayStat
 }
@@ -111,6 +125,7 @@ type commitsDataMsg struct {
 	commits  []CommitInfo
 	filtered bool // true when a filter is active
 	shallow  bool
+	lines    bool // true when commits carry line stats
 }
 
 // newModel returns the model for repo. rangeLabel, if not empty, overrides
@@ -230,6 +245,32 @@ func (m model) loadCommitFiles() tea.Cmd {
 	}
 }
 
+// loadCommitLineStats returns a command that adds file lists and line stats
+// to the loaded commits and reports them in a commitsWithLinesMsg.
+func (m model) loadCommitLineStats() tea.Cmd {
+	repo, commits := m.repo, m.commits
+	return func() tea.Msg {
+		repo, done := openExclusive(repo)
+		defer done()
+		withLines, err := WithCommitLineStats(repo, commits)
+		return commitsWithLinesMsg{commits: withLines, err: err}
+	}
+}
+
+// maybeLoadLineStats starts loading line stats if the Contributors tab is
+// showing and ranks by lines, and they are neither loaded nor loading.
+func (m *model) maybeLoadLineStats() tea.Cmd {
+	if m.activeTab != TabContributors || m.lineStatsLoaded || m.lineStatsLoading || m.commits == nil {
+		return nil
+	}
+	cp, ok := m.pages[TabContributors].(*contributorsPage)
+	if !ok || cp.sortBy != sortByLines {
+		return nil
+	}
+	m.lineStatsLoading = true
+	return m.loadCommitLineStats()
+}
+
 func (m *model) applyFilter() {
 	m.filterErr = nil
 	if m.filterQuery == "" {
@@ -299,7 +340,7 @@ func (m *model) propagateStats() {
 		source = FilterCommits(source, m.filterExpr)
 	}
 	source = applyRangeCutoffCommits(source, cutoff)
-	cdMsg := commitsDataMsg{commits: source, filtered: m.filterExpr != nil, shallow: m.shallow}
+	cdMsg := commitsDataMsg{commits: source, filtered: m.filterExpr != nil, shallow: m.shallow, lines: m.lineStatsLoaded}
 	for i, p := range m.pages {
 		updated, _ := p.Update(cdMsg)
 		m.pages[i] = updated
@@ -395,20 +436,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stats = CommitsToDailyStats(m.commits)
 		m.filteredStats = m.stats
 		m.propagateStats()
+		// After a refresh, reload line stats if Contributors still ranks by them.
+		lineStatsCmd := m.maybeLoadLineStats()
 		// Start loading tags in background.
 		if !m.tagsLoaded && !m.tagsLoading {
 			m.tagsLoading = true
 			repo := m.repo
-			return m, func() tea.Msg {
+			return m, tea.Batch(lineStatsCmd, func() tea.Msg {
 				tags, err := CollectTags(repo)
 				sinceTag, commitsSince := "", 0
 				if err == nil {
 					sinceTag, commitsSince = CommitsSinceLatestTag(repo, tags)
 				}
 				return tagsDataMsg{tags: tags, commitsSince: commitsSince, sinceTag: sinceTag, err: err}
-			}
+			})
 		}
-		return m, nil
+		return m, lineStatsCmd
 
 	case commitDiffMsg:
 		// Route diff result to the commits page.
@@ -418,11 +461,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case commitsWithFilesMsg:
 		m.filtering = false
-		if msg.err == nil {
+		// Line stats carry file lists too; keep them if they came in first.
+		if msg.err == nil && !m.lineStatsLoaded {
 			m.commitsWithFiles = msg.commits
 			m.recomputeFilteredStats()
 		}
 		return m, nil
+
+	case commitsWithLinesMsg:
+		m.lineStatsLoading = false
+		if msg.err == nil {
+			m.lineStatsLoaded = true
+			m.commitsWithFiles = msg.commits
+			m.recomputeFilteredStats()
+		}
+		return m, nil
+
+	case needLineStatsMsg:
+		return m, m.maybeLoadLineStats()
 
 	case branchesDataMsg:
 		m.branchesLoading = false
@@ -679,6 +735,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.branchesLoading = false
 			m.healthLoaded = false
 			m.healthLoading = false
+			m.lineStatsLoaded = false
+			m.lineStatsLoading = false
 			m.filtering = false
 			m.commitsSince = 0
 			m.sinceTag = ""
@@ -711,8 +769,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// Trigger line stats loading when Contributors ranks by lines. They
+	// include file lists, so no separate file load is needed then.
+	if cmd := m.maybeLoadLineStats(); cmd != nil {
+		return m, cmd
+	}
+
 	// Trigger file data loading for Contributors ownership view.
-	if m.activeTab == TabContributors && m.commitsWithFiles == nil && !m.filtering {
+	if m.activeTab == TabContributors && m.commitsWithFiles == nil && !m.filtering && !m.lineStatsLoading {
 		m.filtering = true
 		return m, m.loadCommitFiles()
 	}
@@ -942,6 +1006,7 @@ func (m model) bottomBindings() []keyBinding {
 	if m.activeTab == TabContributors {
 		bindings = append(bindings,
 			keyBinding{"v", "cycle view", "v"},
+			keyBinding{"s", "sort", "s"},
 			keyBinding{"j/k", "scroll", ""},
 		)
 	}

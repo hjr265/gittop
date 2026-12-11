@@ -18,6 +18,8 @@ type authorFileCount struct {
 type authorInfo struct {
 	Name        string
 	Commits     int
+	Additions   int // lines added; 0 until line stats load
+	Deletions   int // lines deleted; 0 until line stats load
 	FirstCommit time.Time
 	LastCommit  time.Time
 	ActiveDays  int
@@ -42,6 +44,14 @@ const (
 
 var contributorsViewNames = []string{"Ranked", "Activity"}
 
+// contributorsSort is what the contributors list is ranked by.
+type contributorsSort int
+
+const (
+	sortByCommits contributorsSort = iota
+	sortByLines                    // lines added plus lines deleted
+)
+
 type contributorsPage struct {
 	commits     []CommitInfo
 	authors     []authorInfo
@@ -51,6 +61,8 @@ type contributorsPage struct {
 	needFiles   bool
 	graphSymbol GraphSymbol
 	view        contributorsView
+	sortBy      contributorsSort
+	linesLoaded bool // commits carry line stats
 }
 
 func newContributorsPage() *contributorsPage { return &contributorsPage{} }
@@ -61,6 +73,7 @@ func (p *contributorsPage) Update(msg tea.Msg) (Page, tea.Cmd) {
 	switch msg := msg.(type) {
 	case commitsDataMsg:
 		p.commits = msg.commits
+		p.linesLoaded = msg.lines
 		p.recompute()
 	case graphSymbolMsg:
 		p.graphSymbol = msg.symbol
@@ -72,6 +85,16 @@ func (p *contributorsPage) Update(msg tea.Msg) (Page, tea.Cmd) {
 		switch msg.String() {
 		case "v":
 			p.view = (p.view + 1) % contributorsViewCount
+		case "s":
+			if p.sortBy == sortByCommits {
+				p.sortBy = sortByLines
+			} else {
+				p.sortBy = sortByCommits
+			}
+			p.recompute()
+			if p.sortBy == sortByLines && !p.linesLoaded {
+				return p, func() tea.Msg { return needLineStatsMsg{} }
+			}
 		case "j", "down":
 			if p.cursor < len(p.authors)-1 {
 				p.cursor++
@@ -94,7 +117,27 @@ func (p *contributorsPage) Update(msg tea.Msg) (Page, tea.Cmd) {
 	return p, nil
 }
 
+// rankingByLines reports whether the list is ranked by lines changed. Until
+// line stats load, it stays ranked by commits.
+func (p *contributorsPage) rankingByLines() bool {
+	return p.sortBy == sortByLines && p.linesLoaded
+}
+
+// rankValue is the number an author is ranked by.
+func (p *contributorsPage) rankValue(a *authorInfo) int {
+	if p.rankingByLines() {
+		return a.Additions + a.Deletions
+	}
+	return a.Commits
+}
+
 func (p *contributorsPage) recompute() {
+	// Keep the selected author selected when the order changes.
+	selected := ""
+	if p.cursor >= 0 && p.cursor < len(p.authors) {
+		selected = p.authors[p.cursor].Name
+	}
+
 	if len(p.commits) == 0 {
 		p.authors = nil
 		return
@@ -103,6 +146,8 @@ func (p *contributorsPage) recompute() {
 	type authorData struct {
 		name        string
 		commits     int
+		additions   int
+		deletions   int
 		first, last time.Time
 		daySet      map[time.Time]bool
 		weekSet     map[string]bool
@@ -132,6 +177,8 @@ func (p *contributorsPage) recompute() {
 			byAuthor[key] = ad
 		}
 		ad.commits++
+		ad.additions += c.Additions
+		ad.deletions += c.Deletions
 		if c.Date.Before(ad.first) {
 			ad.first = c.Date
 		}
@@ -205,6 +252,8 @@ func (p *contributorsPage) recompute() {
 		authors = append(authors, authorInfo{
 			Name:        ad.name,
 			Commits:     ad.commits,
+			Additions:   ad.additions,
+			Deletions:   ad.deletions,
 			FirstCommit: ad.first,
 			LastCommit:  ad.last,
 			ActiveDays:  len(ad.daySet),
@@ -217,9 +266,24 @@ func (p *contributorsPage) recompute() {
 			WeeklyData:  weeklyData,
 		})
 	}
-	sort.Slice(authors, func(i, j int) bool { return authors[i].Commits > authors[j].Commits })
+	sort.Slice(authors, func(i, j int) bool {
+		vi, vj := p.rankValue(&authors[i]), p.rankValue(&authors[j])
+		if vi != vj {
+			return vi > vj
+		}
+		if authors[i].Commits != authors[j].Commits {
+			return authors[i].Commits > authors[j].Commits
+		}
+		return authors[i].Name < authors[j].Name
+	})
 	p.authors = authors
 
+	for i := range p.authors {
+		if p.authors[i].Name == selected {
+			p.cursor = i
+			break
+		}
+	}
 	if p.cursor >= len(p.authors) {
 		p.cursor = 0
 		p.offset = 0
@@ -290,11 +354,28 @@ func (p *contributorsPage) renderViewHeader() string {
 	return fmt.Sprintf("  %s  %s", dimStyle.Render("[v]iew"), strings.Join(viewHeaderParts, dimStyle.Render(" / ")))
 }
 
+// renderSortHeader renders what the list is ranked by, like renderViewHeader.
+// "Lines…" means lines are chosen but still loading.
+func (p *contributorsPage) renderSortHeader() string {
+	commits, lines := dimStyle.Render("Commits"), dimStyle.Render("Lines")
+	switch {
+	case p.rankingByLines():
+		lines = boldStyle.Render("Lines")
+	case p.sortBy == sortByLines:
+		lines = boldStyle.Render("Lines…")
+	default:
+		commits = boldStyle.Render("Commits")
+	}
+	return fmt.Sprintf("  %s  %s%s%s", dimStyle.Render("[s]ort"), commits, dimStyle.Render(" / "), lines)
+}
+
 func (p *contributorsPage) renderLeftPanel(width, height int) string {
 	var b strings.Builder
 	b.WriteString("\n")
 
 	b.WriteString(p.renderViewHeader())
+	b.WriteString("\n")
+	b.WriteString(p.renderSortHeader())
 	b.WriteString("\n\n")
 
 	b.WriteString(dimStyle.Render(fmt.Sprintf("  %d contributors", len(p.authors))))
@@ -326,9 +407,10 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 		end = len(p.authors)
 	}
 
-	maxCommits := p.authors[0].Commits
-	if maxCommits == 0 {
-		maxCommits = 1
+	// The list is sorted by rankValue, so the first author has the most.
+	maxValue := p.rankValue(&p.authors[0])
+	if maxValue == 0 {
+		maxValue = 1
 	}
 
 	// Compute column widths for visible rows.
@@ -346,7 +428,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 		nameWidth = maxNameWidth
 	}
 
-	countWidth := len(fmt.Sprintf("%d", maxCommits))
+	countWidth := len(fmt.Sprintf("%d", maxValue))
 	barMaxWidth := width - nameWidth - countWidth - 6
 	if barMaxWidth < 3 {
 		barMaxWidth = 3
@@ -363,7 +445,8 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 			name = name[:nameWidth-1] + "…"
 		}
 
-		ci := a.Commits * (len(contribBarGradient) - 1) / maxCommits
+		value := p.rankValue(a)
+		ci := value * (len(contribBarGradient) - 1) / maxValue
 		if ci >= len(contribBarGradient) {
 			ci = len(contribBarGradient) - 1
 		}
@@ -374,7 +457,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 			marker = "▸"
 		}
 
-		bar, barW := smoothBar(a.Commits, maxCommits, barMaxWidth, barStyle)
+		bar, barW := smoothBar(value, maxValue, barMaxWidth, barStyle)
 		pad := barMaxWidth - barW
 		padStr := ""
 		if pad > 0 {
@@ -382,7 +465,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 		}
 
 		line := fmt.Sprintf(" %s %-*s %s%s %*d",
-			marker, nameWidth, name, bar, padStr, countWidth, a.Commits)
+			marker, nameWidth, name, bar, padStr, countWidth, value)
 
 		if i == p.cursor {
 			// Pad to full width for highlight.
@@ -405,6 +488,8 @@ func (p *contributorsPage) renderActivityLinePanel(width, height int) string {
 	b.WriteString("\n")
 
 	b.WriteString(p.renderViewHeader())
+	b.WriteString("\n")
+	b.WriteString(p.renderSortHeader())
 	b.WriteString("\n\n")
 
 	b.WriteString(dimStyle.Render(fmt.Sprintf("  %d contributors", len(p.authors))))
@@ -596,9 +681,18 @@ func (p *contributorsPage) renderRightPanel(width, height int) string {
 	b.WriteString(fmt.Sprintf(" %s  %s\n", nameStyle.Render(a.Name), rankStyle.Render(fmt.Sprintf("#%d", p.cursor+1))))
 
 	statStyle := lipgloss.NewStyle().Foreground(positiveColor)
-	b.WriteString(fmt.Sprintf(" %s commits · %s active days\n",
+	b.WriteString(fmt.Sprintf(" %s commits · %s active days",
 		statStyle.Render(fmt.Sprintf("%d", a.Commits)),
 		statStyle.Render(fmt.Sprintf("%d", a.ActiveDays))))
+	if p.linesLoaded {
+		delStyle := lipgloss.NewStyle().Foreground(errorColor)
+		b.WriteString(fmt.Sprintf(" · %s %s lines",
+			statStyle.Render(fmt.Sprintf("+%d", a.Additions)),
+			delStyle.Render(fmt.Sprintf("-%d", a.Deletions))))
+	} else if p.sortBy == sortByLines {
+		b.WriteString(dimStyle.Render(" · loading line stats…"))
+	}
+	b.WriteString("\n")
 	b.WriteString("\n")
 
 	// Activity span.

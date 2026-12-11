@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -149,5 +150,41 @@ accent = "#ff0000"
 	}
 	if names := availableThemeNames(m); !slices.Contains(names, "Custom") {
 		t.Errorf("theme names %v do not offer Custom", names)
+	}
+}
+
+func TestContributorsLoadsLineStatsOnDemand(t *testing.T) {
+	m := newTestModel(TabContributors)
+	today := truncateToDay(time.Now()) // inside the default date range
+	m.commits = []CommitInfo{{Author: "A", Date: today}}
+
+	// Pressing s asks for line stats; the model starts loading them once.
+	m = press(t, m, "s")
+	if m.lineStatsLoading {
+		t.Fatal("line stats started loading before they were asked for")
+	}
+	updated, cmd := m.Update(needLineStatsMsg{})
+	m = updated.(model)
+	if cmd == nil || !m.lineStatsLoading {
+		t.Fatal("needLineStatsMsg did not start loading line stats")
+	}
+	if _, cmd := m.Update(needLineStatsMsg{}); cmd != nil {
+		t.Error("line stats loaded twice")
+	}
+
+	withLines := []CommitInfo{{Author: "A", Date: today, Additions: 5, Deletions: 2}}
+	m = send(t, m, commitsWithLinesMsg{commits: withLines})
+	if m.lineStatsLoading || !m.lineStatsLoaded {
+		t.Fatalf("after load: loading=%v loaded=%v", m.lineStatsLoading, m.lineStatsLoaded)
+	}
+	cp := m.pages[TabContributors].(*contributorsPage)
+	if !cp.linesLoaded || cp.authors[0].Additions != 5 {
+		t.Errorf("contributors page did not get line stats: %+v", cp.authors)
+	}
+
+	// A late file-only scan must not drop the line stats.
+	m = send(t, m, commitsWithFilesMsg{commits: []CommitInfo{{Author: "A", Date: today}}})
+	if cp := m.pages[TabContributors].(*contributorsPage); cp.authors[0].Additions != 5 {
+		t.Error("file scan overwrote line stats")
 	}
 }
