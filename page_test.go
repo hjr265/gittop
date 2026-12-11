@@ -226,3 +226,69 @@ func TestOptionRowAt(t *testing.T) {
 		}
 	}
 }
+
+func TestContributorsSortByLines(t *testing.T) {
+	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	commit := func(author string, add, del int) CommitInfo {
+		return CommitInfo{Author: author, Date: day, Additions: add, Deletions: del}
+	}
+	commits := []CommitInfo{
+		commit("Many Small", 1, 0),
+		commit("Many Small", 2, 1),
+		commit("Many Small", 1, 1),
+		commit("One Big", 400, 100),
+		commit("Middle", 10, 5),
+		commit("Middle", 20, 0),
+	}
+	names := func(p *contributorsPage) []string {
+		var ns []string
+		for _, a := range p.authors {
+			ns = append(ns, a.Name)
+		}
+		return ns
+	}
+	byCommits := []string{"Many Small", "Middle", "One Big"}
+	byLines := []string{"One Big", "Middle", "Many Small"}
+
+	p := newContributorsPage()
+	p.Update(commitsDataMsg{commits: commits})
+	if got := names(p); !slices.Equal(got, byCommits) {
+		t.Fatalf("ranked by commits = %v, want %v", got, byCommits)
+	}
+
+	// Without line stats, sorting by lines asks for them and keeps the order.
+	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if cmd == nil {
+		t.Fatal("sorting by lines without line stats returned no command")
+	}
+	if _, ok := cmd().(needLineStatsMsg); !ok {
+		t.Errorf("sorting by lines returned %T, want needLineStatsMsg", cmd())
+	}
+	if got := names(p); !slices.Equal(got, byCommits) {
+		t.Errorf("ranked before line stats load = %v, want %v", got, byCommits)
+	}
+
+	// Select "Middle"; the selection follows it when the order changes.
+	p.cursor = 1
+	p.Update(commitsDataMsg{commits: commits, lines: true})
+	if got := names(p); !slices.Equal(got, byLines) {
+		t.Fatalf("ranked by lines = %v, want %v", got, byLines)
+	}
+	if a := p.authors[0]; a.Additions != 400 || a.Deletions != 100 {
+		t.Errorf("One Big has +%d -%d, want +400 -100", a.Additions, a.Deletions)
+	}
+	if got := p.authors[p.cursor].Name; got != "Middle" {
+		t.Errorf("selected %q after resort, want Middle", got)
+	}
+	if view := p.View(80, 20); !strings.Contains(view, "[s]ort  Commits / Lines ") || !strings.Contains(view, "One Big    ███████████ 500") {
+		t.Errorf("ranked view does not show line counts:\n%s", view)
+	}
+
+	// Sorting again goes back to commits, with no load needed.
+	if _, cmd := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}); cmd != nil {
+		t.Error("sorting by commits returned a command")
+	}
+	if got := names(p); !slices.Equal(got, byCommits) {
+		t.Errorf("ranked by commits again = %v, want %v", got, byCommits)
+	}
+}
