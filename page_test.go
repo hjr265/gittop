@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -290,5 +291,24 @@ func TestContributorsSortByLines(t *testing.T) {
 	}
 	if got := names(p); !slices.Equal(got, byCommits) {
 		t.Errorf("ranked by commits again = %v, want %v", got, byCommits)
+	}
+}
+
+func TestContributorsListFitsHeight(t *testing.T) {
+	ApplyTheme(DefaultTheme())
+	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var commits []CommitInfo
+	for i := range 50 {
+		commits = append(commits, CommitInfo{Author: fmt.Sprintf("Author %02d", i), Date: day})
+	}
+	p := newContributorsPage()
+	p.Update(commitsDataMsg{commits: commits})
+
+	const height = 20
+	for _, view := range []contributorsView{viewRankedList, viewActivityLine} {
+		p.view = view
+		if got := lipgloss.Height(p.View(100, height)); got > height {
+			t.Errorf("%s view is %d lines tall, want at most %d", contributorsViewNames[view], got, height)
+		}
 	}
 }

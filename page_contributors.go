@@ -381,7 +381,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 	b.WriteString(dimStyle.Render(fmt.Sprintf("  %d contributors", len(p.authors))))
 	b.WriteString("\n\n")
 
-	visibleRows := height - 5
+	visibleRows := height - 6
 	if visibleRows < 1 {
 		visibleRows = 1
 	}
@@ -495,7 +495,7 @@ func (p *contributorsPage) renderActivityLinePanel(width, height int) string {
 	b.WriteString(dimStyle.Render(fmt.Sprintf("  %d contributors", len(p.authors))))
 	b.WriteString("\n\n")
 
-	visibleRows := height - 4
+	visibleRows := height - 6
 	if visibleRows < 1 {
 		visibleRows = 1
 	}
