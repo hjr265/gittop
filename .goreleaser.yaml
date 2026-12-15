@@ -23,6 +23,26 @@ archives:
       - goos: windows
         format: zip
 
+winget:
+  - name: gittop
+    publisher: hjr265
+    package_identifier: hjr265.gittop
+    short_description: Terminal UI for visualizing Git repository statistics
+    license: BSD-3-Clause
+    homepage: https://github.com/hjr265/gittop
+    publisher_url: https://github.com/hjr265
+    release_notes: "{{ .Changelog }}"
+    tags:
+      - git
+      - tui
+      - cli
+      - statistics
+    repository:
+      owner: hjr265
+      name: winget-pkgs
+      branch: "gittop-{{ .Version }}"
+      token: "{{ .Env.WINGET_GITHUB_TOKEN }}"
+
 changelog:
   sort: asc
   filters:
