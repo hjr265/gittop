@@ -32,7 +32,11 @@ type CommitInfo struct {
 	Weekday time.Weekday
 	Month   time.Month
 	Message string
-	Files   []string // populated only by WithCommitFiles
+	Files   []string // populated only by WithCommitFiles or WithCommitLineStats
+
+	// Lines added and deleted, populated only by WithCommitLineStats.
+	Additions int
+	Deletions int
 }
 
 // commitQueue is a heap of commits ordered newest first by committer time.
@@ -131,6 +135,59 @@ func WithCommitFiles(repo *git.Repository, commits []CommitInfo) ([]CommitInfo, 
 		result[i].Files = commitFiles(c)
 	}
 	return result, nil
+}
+
+// WithCommitLineStats returns a copy of commits with each commit's changed
+// file paths and its added and deleted line counts filled in. It diffs file
+// contents, so it is slower still than WithCommitFiles. The input is not
+// modified.
+func WithCommitLineStats(repo *git.Repository, commits []CommitInfo) ([]CommitInfo, error) {
+	result := make([]CommitInfo, len(commits))
+	copy(result, commits)
+	for i := range result {
+		c, err := repo.CommitObject(plumbing.NewHash(result[i].Hash))
+		if err != nil {
+			return nil, err
+		}
+		result[i].Files = commitFiles(c)
+		result[i].Additions, result[i].Deletions = commitLineStats(c)
+	}
+	return result, nil
+}
+
+// commitLineStats returns the number of lines a commit adds and deletes, as
+// `git log --numstat` counts them: binary files count no lines, renames count
+// only their edits, and merge commits count nothing.
+func commitLineStats(c *object.Commit) (additions, deletions int) {
+	if c.NumParents() > 1 {
+		return 0, 0
+	}
+
+	tree, err := c.Tree()
+	if err != nil {
+		return 0, 0
+	}
+
+	parentTree := &object.Tree{} // a root commit adds every line
+	if c.NumParents() > 0 {
+		parent, err := c.Parents().Next()
+		if err != nil {
+			return 0, 0
+		}
+		if parentTree, err = parent.Tree(); err != nil {
+			return 0, 0
+		}
+	}
+
+	patch, err := parentTree.PatchContext(context.Background(), tree)
+	if err != nil {
+		return 0, 0
+	}
+	for _, fs := range patch.Stats() {
+		additions += fs.Addition
+		deletions += fs.Deletion
+	}
+	return additions, deletions
 }
 
 // commitFiles returns the list of file paths changed by a commit. Merge

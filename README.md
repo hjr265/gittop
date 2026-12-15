@@ -60,7 +60,7 @@ When no path is given, GitTop also respects the `GIT_DIR` and `GIT_WORK_TREE` en
 |---|-----|---------------|
 | 1 | **Summary** | KPI cards (total commits, active days, peak day, time span, latest release) + area chart (braille or block) |
 | 2 | **Activity** | Heatmap, by-hour, by-weekday, by-month distributions |
-| 3 | **Contributors** | Split panel: ranked list (left) + per-author detail with cadence, schedule, top files (right) |
+| 3 | **Contributors** | Split panel: list ranked by commits or lines changed (left) + per-author detail with cadence, schedule, top files (right) |
 | 4 | **Branches** | Sortable table with last commit, author, ahead/behind counts |
 | 5 | **Files** | Largest files, most churn, most authors, stalest files, language breakdown |
 | 6 | **Releases** | Tag timeline and release cadence chart |
@@ -87,7 +87,7 @@ When no path is given, GitTop also respects the `GIT_DIR` and `GIT_WORK_TREE` en
 | `d` / `w` / `m` / `y` | Chart granularity: daily, weekly, monthly, yearly (Summary) |
 | `v` | Cycle sub-views (Activity, Contributors, Files, Releases) |
 | `f` | File path filter (Files tab) |
-| `s` / `S` | Sort column / toggle order (Branches); search (Commits) |
+| `s` / `S` | Sort column / toggle order (Branches); rank by commits or lines changed (Contributors); search (Commits) |
 | `j` / `k` | Scroll down / up |
 | `PgDn` / `PgUp` | Scroll down / up one page |
 | `Ctrl+D` / `Ctrl+U` | Scroll down / up half a page |

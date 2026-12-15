@@ -890,3 +890,67 @@ func TestBuildHealthData(t *testing.T) {
 		}
 	})
 }
+
+func TestWithCommitLineStats(t *testing.T) {
+	r := newTestRepo(t)
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+	a := r.commit("A", map[string]string{"a.txt": "1\n2\n3\n", "img.png": png})
+	b := r.commit("B", map[string]string{"a.txt": "1\nX\n3\n4\n", "b.txt": "b1\nb2\n", "img.png": png + "\x00"}, a)
+	c := r.commit("C", map[string]string{"a.txt": "1\nX\n3\n4\n"}, b)
+	r.branch("master", c)
+
+	commits, err := CollectCommits(r.repo, LoadMailmap(r.repo))
+	if err != nil {
+		t.Fatalf("CollectCommits error: %v", err)
+	}
+	withLines, err := WithCommitLineStats(r.repo, commits)
+	if err != nil {
+		t.Fatalf("WithCommitLineStats error: %v", err)
+	}
+
+	// Binary files count no lines.
+	want := map[string][2]int{
+		"A": {3, 0}, // root commit adds every line
+		"B": {4, 1}, // a.txt: 2 -> X, +4; b.txt: +b1, +b2
+		"C": {0, 2}, // b.txt deleted
+	}
+	wantFiles := map[string][]string{
+		"A": {"a.txt", "img.png"},
+		"B": {"a.txt", "b.txt", "img.png"},
+		"C": {"b.txt", "img.png"},
+	}
+	for i, c := range withLines {
+		if got := [2]int{c.Additions, c.Deletions}; got != want[c.Message] {
+			t.Errorf("line stats of %s = %v, want %v", c.Message, got, want[c.Message])
+		}
+		files := slices.Clone(c.Files)
+		slices.Sort(files)
+		if !slices.Equal(files, wantFiles[c.Message]) {
+			t.Errorf("files of %s = %v, want %v", c.Message, files, wantFiles[c.Message])
+		}
+		if commits[i].Additions != 0 || commits[i].Deletions != 0 || commits[i].Files != nil {
+			t.Errorf("WithCommitLineStats modified its input: %+v", commits[i])
+		}
+	}
+}
+
+func TestMergeCommitLineStats(t *testing.T) {
+	f := newMergeFixture(t)
+	commits, err := CollectCommits(f.repo, LoadMailmap(f.repo))
+	if err != nil {
+		t.Fatalf("CollectCommits error: %v", err)
+	}
+	withLines, err := WithCommitLineStats(f.repo, commits)
+	if err != nil {
+		t.Fatalf("WithCommitLineStats error: %v", err)
+	}
+	for _, c := range withLines {
+		wantAdd := 1
+		if c.Message == "M" {
+			wantAdd = 0 // merges count nothing, as in git log --numstat
+		}
+		if c.Additions != wantAdd || c.Deletions != 0 {
+			t.Errorf("line stats of %s = +%d -%d, want +%d -0", c.Message, c.Additions, c.Deletions, wantAdd)
+		}
+	}
+}
