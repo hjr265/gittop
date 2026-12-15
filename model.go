@@ -42,6 +42,10 @@ type model struct {
 	commitsWithFiles []CommitInfo // all commits (with files, lazily populated)
 	stats           []DayStat   // unfiltered daily stats
 
+	// scan counts manual refreshes. File and line stat scans report the value
+	// they started with, so results from before a refresh can be dropped.
+	scan int
+
 	// Filter state.
 	filterInput   textinput.Model
 	filterActive  bool // true when typing in filter input
@@ -97,12 +101,14 @@ type commitsMsg struct {
 
 // commitsWithFilesMsg is sent when a re-scan with file info completes.
 type commitsWithFilesMsg struct {
+	scan    int
 	commits []CommitInfo
 	err     error
 }
 
 // commitsWithLinesMsg is sent when a re-scan with file and line stats completes.
 type commitsWithLinesMsg struct {
+	scan    int
 	commits []CommitInfo
 	err     error
 }
@@ -225,7 +231,7 @@ func (m model) pageCapturesKeys() bool {
 // loadCommitFiles returns a command that adds file lists to the loaded
 // commits and reports them in a commitsWithFilesMsg.
 func (m model) loadCommitFiles() tea.Cmd {
-	repo, mm, commits := m.repo, m.mailmap, m.commits
+	repo, mm, commits, scan := m.repo, m.mailmap, m.commits, m.scan
 	return func() tea.Msg {
 		repo, done := openExclusive(repo)
 		defer done()
@@ -237,23 +243,23 @@ func (m model) loadCommitFiles() tea.Cmd {
 			var err error
 			commits, err = CollectCommits(repo, mm)
 			if err != nil {
-				return commitsWithFilesMsg{err: err}
+				return commitsWithFilesMsg{scan: scan, err: err}
 			}
 		}
 		withFiles, err := WithCommitFiles(repo, commits)
-		return commitsWithFilesMsg{commits: withFiles, err: err}
+		return commitsWithFilesMsg{scan: scan, commits: withFiles, err: err}
 	}
 }
 
 // loadCommitLineStats returns a command that adds file lists and line stats
 // to the loaded commits and reports them in a commitsWithLinesMsg.
 func (m model) loadCommitLineStats() tea.Cmd {
-	repo, commits := m.repo, m.commits
+	repo, commits, scan := m.repo, m.commits, m.scan
 	return func() tea.Msg {
 		repo, done := openExclusive(repo)
 		defer done()
 		withLines, err := WithCommitLineStats(repo, commits)
-		return commitsWithLinesMsg{commits: withLines, err: err}
+		return commitsWithLinesMsg{scan: scan, commits: withLines, err: err}
 	}
 }
 
@@ -460,6 +466,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case commitsWithFilesMsg:
+		if msg.scan != m.scan {
+			return m, nil
+		}
 		m.filtering = false
 		// Line stats carry file lists too; keep them if they came in first.
 		if msg.err == nil && !m.lineStatsLoaded {
@@ -469,6 +478,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case commitsWithLinesMsg:
+		if msg.scan != m.scan {
+			return m, nil
+		}
 		m.lineStatsLoading = false
 		if msg.err == nil {
 			m.lineStatsLoaded = true
@@ -723,6 +735,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "r":
 			// Manual refresh: re-scan the repository.
+			m.scan++
 			m.loading = true
 			m.commits = nil
 			m.commitsWithFiles = nil

@@ -188,3 +188,30 @@ func TestContributorsLoadsLineStatsOnDemand(t *testing.T) {
 		t.Error("file scan overwrote line stats")
 	}
 }
+
+func TestRefreshDropsStaleScans(t *testing.T) {
+	m := newTestModel(TabContributors)
+	today := truncateToDay(time.Now())
+	old := []CommitInfo{{Author: "Old", Date: today, Additions: 9}}
+	m.commits = old
+	m.pages[TabContributors].(*contributorsPage).sortBy = sortByLines
+
+	// Refresh while file and line stat scans of the old history are running.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(model)
+	m = send(t, m, commitsWithLinesMsg{scan: m.scan - 1, commits: old})
+	m = send(t, m, commitsWithFilesMsg{scan: m.scan - 1, commits: old})
+	if m.lineStatsLoaded || m.commitsWithFiles != nil {
+		t.Fatalf("stale scan kept: loaded=%v withFiles=%v", m.lineStatsLoaded, m.commitsWithFiles)
+	}
+
+	// The new history shows, and line stats load for it.
+	updated, _ = m.Update(commitsMsg{commits: []CommitInfo{{Author: "New", Date: today}}})
+	m = updated.(model)
+	if !m.lineStatsLoading {
+		t.Error("line stats did not reload after refresh")
+	}
+	if a := m.pages[TabContributors].(*contributorsPage).authors; len(a) != 1 || a[0].Name != "New" {
+		t.Errorf("contributors after refresh = %+v, want New", a)
+	}
+}
