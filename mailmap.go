@@ -191,7 +191,7 @@ func (m *Mailmap) parse(content []byte) {
 			remaining = remaining[close+1:]
 		}
 
-		if len(emails) == 0 {
+		if len(emails) == 0 || emails[0] == "" {
 			continue
 		}
 
@@ -213,19 +213,24 @@ func (m *Mailmap) parse(content []byte) {
 			commitName := names[1]
 			commitEmail := emails[1]
 
-			entry := mailmapMailbox{
-				name:  properName,
-				email: properEmail,
-			}
-
 			if commitName != "" {
 				// "Proper Name <proper@email> Commit Name <commit@email>"
 				key := mailmapMailbox{strings.ToLower(commitName), strings.ToLower(commitEmail)}
-				m.byNameEmail[key] = entry
+				m.byNameEmail[key] = mailmapMailbox{
+					name:  properName,
+					email: properEmail,
+				}
 
 			} else {
 				// "<proper@email> <commit@email>" or "Proper Name <proper@email> <commit@email>"
-				m.byEmail[strings.ToLower(commitEmail)] = entry
+				// Like Git, keep an earlier line's name if this one has none.
+				key := strings.ToLower(commitEmail)
+				entry := m.byEmail[key]
+				if properName != "" {
+					entry.name = properName
+				}
+				entry.email = properEmail
+				m.byEmail[key] = entry
 			}
 		}
 	}
