@@ -61,6 +61,42 @@ func TestMailmapNil(t *testing.T) {
 	}
 }
 
+// Lines for the same commit email add to each other. The expected values are
+// what git check-mailmap reports.
+func TestMailmapMerge(t *testing.T) {
+	tests := []struct {
+		content             string
+		wantName, wantEmail string
+	}{
+		{"Proper <a@example.com>\n<new@example.com> <a@example.com>\n", "Proper", "new@example.com"},
+		{"Bad <> <a@example.com>\n<new@example.com> <a@example.com>\n", "Old", "new@example.com"},
+		{"<one@example.com> <a@example.com>\n<two@example.com> <a@example.com>\n", "Old", "two@example.com"},
+		{"One <one@example.com> <a@example.com>\n<two@example.com> <a@example.com>\n", "One", "two@example.com"},
+		{"One <a@example.com>\nTwo <new@example.com> <a@example.com>\n", "Two", "new@example.com"},
+		{"<new@example.com> <a@example.com>\nProper <a@example.com>\n", "Proper", "new@example.com"},
+		{"One <new@example.com> <a@example.com>\nTwo <a@example.com>\n", "Two", "new@example.com"},
+		{"<new@example.com> <A@EXAMPLE.COM>\nProper <a@Example.com>\n", "Proper", "new@example.com"},
+		{"<A@example.com> <a@example.com>\nProper <a@example.com>\n", "Proper", "A@example.com"},
+		// Lines naming a commit name replace each other instead.
+		{"One <one@example.com> Old <a@example.com>\n<two@example.com> Old <a@example.com>\n", "Old", "two@example.com"},
+		{"<one@example.com> Old <a@example.com>\nTwo <a@example.com> Old <a@example.com>\n", "Two", "a@example.com"},
+	}
+
+	for _, tt := range tests {
+		m := &Mailmap{
+			byEmail:     make(map[string]mailmapMailbox),
+			byNameEmail: make(map[mailmapMailbox]mailmapMailbox),
+		}
+		m.parse([]byte(tt.content))
+
+		gotName, gotEmail := m.Resolve("Old", "a@example.com")
+		if gotName != tt.wantName || gotEmail != tt.wantEmail {
+			t.Errorf("parse(%q): got (%q, %q), want (%q, %q)",
+				tt.content, gotName, gotEmail, tt.wantName, tt.wantEmail)
+		}
+	}
+}
+
 // isolateGitConfig points the user-level Git config at an empty directory
 // and returns it, so tests do not pick up the developer's own settings.
 func isolateGitConfig(t *testing.T) string {
@@ -162,4 +198,11 @@ func TestLoadMailmapConfig(t *testing.T) {
 	checkResolve(t, m, "a@example.com", "File")
 	checkResolve(t, m, "b@example.com", "Blob")
 	checkResolve(t, m, "c@example.com", "Working")
+
+	// Lines from different sources add to each other too.
+	writeFile(t, filepath.Join(home, "mailmap"), "<new@example.com> <b@example.com>\n")
+	name, email := LoadMailmap(repo).Resolve("Someone", "b@example.com")
+	if name != "Blob" || email != "new@example.com" {
+		t.Errorf("merged sources: got (%q, %q), want (%q, %q)", name, email, "Blob", "new@example.com")
+	}
 }
