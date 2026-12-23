@@ -73,6 +73,10 @@ func TestMailmapMerge(t *testing.T) {
 		{"<one@example.com> <a@example.com>\n<two@example.com> <a@example.com>\n", "Old", "two@example.com"},
 		{"One <one@example.com> <a@example.com>\n<two@example.com> <a@example.com>\n", "One", "two@example.com"},
 		{"One <a@example.com>\nTwo <new@example.com> <a@example.com>\n", "Two", "new@example.com"},
+		{"<new@example.com> <a@example.com>\nProper <a@example.com>\n", "Proper", "new@example.com"},
+		{"One <new@example.com> <a@example.com>\nTwo <a@example.com>\n", "Two", "new@example.com"},
+		{"<new@example.com> <A@EXAMPLE.COM>\nProper <a@Example.com>\n", "Proper", "new@example.com"},
+		{"<A@example.com> <a@example.com>\nProper <a@example.com>\n", "Proper", "A@example.com"},
 	}
 
 	for _, tt := range tests {

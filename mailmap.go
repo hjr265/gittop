@@ -201,10 +201,14 @@ func (m *Mailmap) parse(content []byte) {
 			properName := names[0]
 			properEmail := emails[0]
 			if properName != "" {
-				m.byEmail[strings.ToLower(properEmail)] = mailmapMailbox{
-					name:  properName,
-					email: properEmail,
+				key := strings.ToLower(properEmail)
+				entry := m.byEmail[key]
+				entry.name = properName
+				// This line renames only: keep an earlier line's new email.
+				if entry.email == "" {
+					entry.email = properEmail
 				}
+				m.byEmail[key] = entry
 			}
 
 		case 2:
