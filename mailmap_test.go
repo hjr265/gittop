@@ -77,6 +77,9 @@ func TestMailmapMerge(t *testing.T) {
 		{"One <new@example.com> <a@example.com>\nTwo <a@example.com>\n", "Two", "new@example.com"},
 		{"<new@example.com> <A@EXAMPLE.COM>\nProper <a@Example.com>\n", "Proper", "new@example.com"},
 		{"<A@example.com> <a@example.com>\nProper <a@example.com>\n", "Proper", "A@example.com"},
+		// Lines naming a commit name replace each other instead.
+		{"One <one@example.com> Old <a@example.com>\n<two@example.com> Old <a@example.com>\n", "Old", "two@example.com"},
+		{"<one@example.com> Old <a@example.com>\nTwo <a@example.com> Old <a@example.com>\n", "Two", "a@example.com"},
 	}
 
 	for _, tt := range tests {
@@ -195,4 +198,11 @@ func TestLoadMailmapConfig(t *testing.T) {
 	checkResolve(t, m, "a@example.com", "File")
 	checkResolve(t, m, "b@example.com", "Blob")
 	checkResolve(t, m, "c@example.com", "Working")
+
+	// Lines from different sources add to each other too.
+	writeFile(t, filepath.Join(home, "mailmap"), "<new@example.com> <b@example.com>\n")
+	name, email := LoadMailmap(repo).Resolve("Someone", "b@example.com")
+	if name != "Blob" || email != "new@example.com" {
+		t.Errorf("merged sources: got (%q, %q), want (%q, %q)", name, email, "Blob", "new@example.com")
+	}
 }
