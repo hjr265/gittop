@@ -313,7 +313,7 @@ func (p *healthPage) renderFileList(files []FileHealthInfo, width int, valueFn f
 	// Determine max path width.
 	pathWidth := 0
 	for i := range files {
-		if l := len(files[i].Path); l > pathWidth {
+		if l := textWidth(files[i].Path); l > pathWidth {
 			pathWidth = l
 		}
 	}
@@ -347,12 +347,9 @@ func (p *healthPage) renderFileList(files []FileHealthInfo, width int, valueFn f
 		}
 		barStyle := lipgloss.NewStyle().Foreground(healthBarGradient[ci])
 
-		path := f.Path
-		if len(path) > pathWidth {
-			path = "..." + path[len(path)-pathWidth+3:]
-		}
+		path := truncateLeft(f.Path, pathWidth, "...")
 
-		b.WriteString(fmt.Sprintf("  %-*s ", pathWidth, path))
+		b.WriteString("  " + padRight(path, pathWidth) + " ")
 
 		bar, barW := smoothBar(val, maxVal, barMaxWidth, barStyle)
 		b.WriteString(bar)
@@ -431,9 +428,7 @@ func (p *healthPage) renderLanguages(width, height int) string {
 	// Label widths.
 	extWidth := 0
 	for _, l := range langs {
-		if len(l.ext) > extWidth {
-			extWidth = len(l.ext)
-		}
+		extWidth = max(extWidth, textWidth(l.ext))
 	}
 	if extWidth < 6 {
 		extWidth = 6
@@ -460,7 +455,7 @@ func (p *healthPage) renderLanguages(width, height int) string {
 
 		pct := float64(l.lines) * 100 / float64(totalLines)
 
-		b.WriteString(fmt.Sprintf("  %-*s ", extWidth, l.ext))
+		b.WriteString("  " + padRight(l.ext, extWidth) + " ")
 
 		bar, barW := smoothBar(l.lines, maxLines, barMaxWidth, barStyle)
 		b.WriteString(bar)

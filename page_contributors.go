@@ -416,7 +416,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 	// Compute column widths for visible rows.
 	nameWidth := 0
 	for i := p.offset; i < end; i++ {
-		if l := len(p.authors[i].Name); l > nameWidth {
+		if l := textWidth(p.authors[i].Name); l > nameWidth {
 			nameWidth = l
 		}
 	}
@@ -440,10 +440,7 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 
 	for i := p.offset; i < end; i++ {
 		a := &p.authors[i]
-		name := a.Name
-		if len(name) > nameWidth {
-			name = name[:nameWidth-1] + "…"
-		}
+		name := truncate(a.Name, nameWidth, "…")
 
 		value := p.rankValue(a)
 		ci := value * (len(contribBarGradient) - 1) / maxValue
@@ -464,12 +461,12 @@ func (p *contributorsPage) renderLeftPanel(width, height int) string {
 			padStr = strings.Repeat(" ", pad)
 		}
 
-		line := fmt.Sprintf(" %s %-*s %s%s %*d",
-			marker, nameWidth, name, bar, padStr, countWidth, value)
+		line := fmt.Sprintf(" %s %s %s%s %*d",
+			marker, padRight(name, nameWidth), bar, padStr, countWidth, value)
 
 		if i == p.cursor {
 			// Pad to full width for highlight.
-			visual := lipgloss.Width(line)
+			visual := textWidth(line)
 			if visual < width {
 				line += strings.Repeat(" ", width-visual)
 			}
@@ -543,7 +540,7 @@ func (p *contributorsPage) renderActivityLinePanel(width, height int) string {
 	// Compute column widths.
 	nameWidth := 0
 	for i := p.offset; i < end; i++ {
-		if l := len(p.authors[i].Name); l > nameWidth {
+		if l := textWidth(p.authors[i].Name); l > nameWidth {
 			nameWidth = l
 		}
 	}
@@ -614,10 +611,7 @@ func (p *contributorsPage) renderActivityLinePanel(width, height int) string {
 
 	for i := p.offset; i < end; i++ {
 		a := &p.authors[i]
-		name := a.Name
-		if len(name) > nameWidth {
-			name = name[:nameWidth-1] + "…"
-		}
+		name := truncate(a.Name, nameWidth, "…")
 
 		marker := " "
 		if i == p.cursor {
@@ -647,10 +641,10 @@ func (p *contributorsPage) renderActivityLinePanel(width, height int) string {
 			}
 		}
 
-		line := fmt.Sprintf(" %s %-*s %s", marker, nameWidth, name, lineBuf.String())
+		line := fmt.Sprintf(" %s %s %s", marker, padRight(name, nameWidth), lineBuf.String())
 
 		if i == p.cursor {
-			visual := lipgloss.Width(line)
+			visual := textWidth(line)
 			if visual < width {
 				line += strings.Repeat(" ", width-visual)
 			}
@@ -840,12 +834,9 @@ func (p *contributorsPage) renderRightPanel(width, height int) string {
 		fileStyle := lipgloss.NewStyle().Foreground(tagColor)
 		for i := 0; i < maxShow; i++ {
 			f := a.TopFiles[i]
-			path := f.Path
-			if len(path) > pathWidth {
-				path = "…" + path[len(path)-pathWidth+1:]
-			}
+			path := truncateLeft(f.Path, pathWidth, "…")
 			b.WriteString(fmt.Sprintf(" %s %s\n",
-				fileStyle.Render(fmt.Sprintf("%-*s", pathWidth, path)),
+				fileStyle.Render(padRight(path, pathWidth)),
 				dimStyle.Render(fmt.Sprintf("%3d", f.Commits))))
 		}
 	} else if p.needFiles && remainingHeight > 3 {

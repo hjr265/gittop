@@ -46,6 +46,18 @@ func firstCharacter(s string) string {
 	return c
 }
 
+// truncateLeft cuts the start off s so that it takes at most w cells, beginning
+// it with prefix if anything was cut. It keeps the end of a long path.
+func truncateLeft(s string, w int, prefix string) string {
+	if textWidth(s) <= w {
+		return s
+	}
+	for s != "" && textWidth(prefix)+textWidth(s) > w {
+		s = s[len(firstCharacter(s)):]
+	}
+	return prefix + s
+}
+
 // padRight adds spaces to s until it takes w cells.
 func padRight(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-textWidth(s)))

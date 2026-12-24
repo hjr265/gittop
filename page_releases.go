@@ -134,7 +134,7 @@ func (p *releasesPage) renderTimeline(width, height int) string {
 	// Column widths.
 	nameWidth := 0
 	for _, t := range visible {
-		if l := len(t.Name); l > nameWidth {
+		if l := textWidth(t.Name); l > nameWidth {
 			nameWidth = l
 		}
 	}
@@ -153,10 +153,7 @@ func (p *releasesPage) renderTimeline(width, height int) string {
 	for i, t := range visible {
 		globalIdx := p.offset + i
 
-		name := t.Name
-		if len(name) > nameWidth {
-			name = name[:nameWidth-1] + "…"
-		}
+		name := truncate(t.Name, nameWidth, "…")
 
 		// Marker for latest.
 		style := tagStyleLocal
@@ -185,7 +182,7 @@ func (p *releasesPage) renderTimeline(width, height int) string {
 		}
 
 		b.WriteString(marker)
-		b.WriteString(style.Render(fmt.Sprintf("%-*s", nameWidth, name)))
+		b.WriteString(style.Render(padRight(name, nameWidth)))
 		b.WriteString("  ")
 		b.WriteString(dimStyle.Render(fmt.Sprintf("%-*s", dateWidth, date)))
 		b.WriteString("  ")
@@ -262,7 +259,7 @@ func (p *releasesPage) renderGapList(gaps []releaseGap, width, height int) strin
 	// Label width.
 	labelWidth := 0
 	for _, g := range gaps {
-		l := len(g.from) + len(g.to) + 4 // " → "
+		l := textWidth(g.from) + textWidth(g.to) + 4 // " → "
 		if l > labelWidth {
 			labelWidth = l
 		}
@@ -284,19 +281,17 @@ func (p *releasesPage) renderGapList(gaps []releaseGap, width, height int) strin
 	var b strings.Builder
 	for _, g := range gaps {
 		label := g.from + arrowStyle.Render(" → ") + g.to
-		visualLabel := g.from + " → " + g.to
-		if len(visualLabel) > labelWidth {
+		// The arrow counts as 5, its length in bytes.
+		labelLen := textWidth(g.from) + textWidth(g.to) + 5
+		if labelLen > labelWidth {
 			// Truncate from name.
-			avail := labelWidth - len(g.to) - 4
+			avail := labelWidth - textWidth(g.to) - 4
 			if avail < 3 {
 				avail = 3
 			}
-			from := g.from
-			if len(from) > avail {
-				from = from[:avail-1] + "…"
-			}
+			from := truncate(g.from, avail, "…")
 			label = from + arrowStyle.Render(" → ") + g.to
-			visualLabel = from + " → " + g.to
+			labelLen = textWidth(from) + textWidth(g.to) + 5
 		}
 
 		ci := g.days * (len(gapGradient) - 1) / maxDays
@@ -305,7 +300,7 @@ func (p *releasesPage) renderGapList(gaps []releaseGap, width, height int) strin
 		}
 		barStyle := lipgloss.NewStyle().Foreground(gapGradient[ci])
 
-		pad := labelWidth - len(visualLabel)
+		pad := labelWidth - labelLen
 		if pad < 0 {
 			pad = 0
 		}
