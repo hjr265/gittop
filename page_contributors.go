@@ -339,7 +339,7 @@ func (p *contributorsPage) View(width, height int) string {
 	leftStyled := lipgloss.NewStyle().Width(leftWidth).Height(contentHeight).Render(leftPanel)
 	rightStyled := lipgloss.NewStyle().Width(rightWidth).Height(contentHeight).Render(rightPanel)
 
-	return lipgloss.JoinHorizontal(lipgloss.Top, leftStyled, separator, rightStyled)
+	return trimExcess(lipgloss.JoinHorizontal(lipgloss.Top, leftStyled, separator, rightStyled), width)
 }
 
 func (p *contributorsPage) renderViewHeader() string {

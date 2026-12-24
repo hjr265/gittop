@@ -116,3 +116,12 @@ func TestListPagesNonASCII(t *testing.T) {
 		checkFits(t, right[1], 40)
 	}
 }
+
+func TestContributorsViewDoesNotOverflow(t *testing.T) {
+	ApplyTheme(DefaultTheme())
+	now := time.Now()
+	p := newContributorsPage()
+	p.commits = []CommitInfo{{Author: "মোঃ রফিকুল ইসলাম", Date: now}}
+	p.authors = []authorInfo{{Name: "মোঃ রফিকুল ইসলাম", Commits: 1, FirstCommit: now, LastCommit: now}}
+	checkFits(t, p.View(100, 30), 100)
+}

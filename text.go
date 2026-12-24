@@ -63,6 +63,21 @@ func padRight(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-textWidth(s)))
 }
 
+// trimExcess drops trailing spaces that would make a line of view wrap. lipgloss
+// pads lines by the narrower measure, which is too much for some scripts in
+// terminals that use the wider one.
+func trimExcess(view string, width int) string {
+	lines := strings.Split(view, "\n")
+	for i, line := range lines {
+		wide := ansi.StringWidthWc(line)
+		if over := min(wide-width, wide-ansi.StringWidth(line)); over > 0 {
+			spaces := len(line) - len(strings.TrimRight(line, " "))
+			lines[i] = line[:len(line)-min(over, spaces)]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // isPlainASCII reports whether every byte of s is ASCII and s has no escape
 // sequences, so that its bytes are its cells.
 func isPlainASCII(s string) bool {
