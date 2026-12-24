@@ -367,20 +367,14 @@ func (p *commitsPage) viewList(width, height int) string {
 			hash = hash[:hashWidth]
 		}
 
-		author := c.Author
-		if len(author) > authorWidth {
-			author = author[:authorWidth-1] + "…"
-		}
+		author := truncate(c.Author, authorWidth, "…")
 
 		date := c.Date.Format("2006-01-02")
 		if len(date) > dateWidth {
 			date = date[:dateWidth]
 		}
 
-		message := firstLine(c.Message)
-		if len(message) > msgWidth {
-			message = message[:msgWidth-1] + "…"
-		}
+		message := truncate(firstLine(c.Message), msgWidth, "…")
 
 		marker := "  "
 		if i == p.cursor {
@@ -390,13 +384,13 @@ func (p *commitsPage) viewList(width, height int) string {
 		line := fmt.Sprintf("%s%s %s %s %s",
 			marker,
 			hashStyle.Render(fmt.Sprintf("%-*s", hashWidth, hash)),
-			authorStyle.Render(fmt.Sprintf("%-*s", authorWidth, author)),
+			authorStyle.Render(padRight(author, authorWidth)),
 			dateStyle.Render(fmt.Sprintf("%-*s", dateWidth, date)),
 			msgStyle.Render(message),
 		)
 
 		if i == p.cursor {
-			padLen := width - lipgloss.Width(line)
+			padLen := width - textWidth(line)
 			if padLen > 0 {
 				line += strings.Repeat(" ", padLen)
 			}
@@ -458,10 +452,7 @@ func (p *commitsPage) viewDiff(width, height int) string {
 	fileStyle := lipgloss.NewStyle().Foreground(diffFileColor).Bold(true)
 
 	for _, line := range lines[p.diffOffset:end] {
-		displayLine := line
-		if len(displayLine) > width-4 {
-			displayLine = displayLine[:width-4]
-		}
+		displayLine := truncate(line, width-4, "")
 
 		switch {
 		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):

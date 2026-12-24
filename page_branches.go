@@ -144,10 +144,10 @@ func (p *branchesPage) View(width, height int) string {
 	nameWidth := 0
 	authorWidth := 0
 	for _, br := range p.branches {
-		if l := len(br.Name); l > nameWidth {
+		if l := textWidth(br.Name); l > nameWidth {
 			nameWidth = l
 		}
-		if l := len(br.Author); l > authorWidth {
+		if l := textWidth(br.Author); l > authorWidth {
 			authorWidth = l
 		}
 	}
@@ -215,11 +215,9 @@ func (p *branchesPage) View(width, height int) string {
 	for i := p.offset; i < end; i++ {
 		br := p.branches[i]
 
-		name := br.Name
-		maxName := nameWidth - 2 // room for marker
-		if len(name) > maxName {
-			name = name[:maxName-1] + "…"
-		}
+		name := truncate(br.Name, nameWidth-2, "…") // room for marker
+		// Pad before adding ANSI codes.
+		namePad := max(0, nameWidth-2-textWidth(name))
 		marker := "  "
 		if br.IsCurrent {
 			marker = "* "
@@ -228,24 +226,14 @@ func (p *branchesPage) View(width, height int) string {
 			name = nameStyle.Render(name)
 		}
 		displayName := marker + name
-		// Pad name column accounting for ANSI.
-		nameVisual := 2 + min(len(br.Name), maxName) // marker + visible name
-		namePad := nameWidth - nameVisual
-		if namePad < 0 {
-			namePad = 0
-		}
-
 		date := formatRelativeDate(now, br.LastCommit)
 		datePad := dateWidth - len(date)
 		if datePad < 0 {
 			datePad = 0
 		}
 
-		author := br.Author
-		if len(author) > authorWidth {
-			author = author[:authorWidth-1] + "…"
-		}
-		authorPad := authorWidth - len(author)
+		author := truncate(br.Author, authorWidth, "…")
+		authorPad := authorWidth - textWidth(author)
 		if authorPad < 0 {
 			authorPad = 0
 		}

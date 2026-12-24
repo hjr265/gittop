@@ -41,20 +41,42 @@ type FieldExpr struct {
 	Branch *string `parser:"| 'branch' ':' @(String | Ident | Pattern)"`
 }
 
+// Words may use letters of any script, with the joiners some of them need
+// (U+200C, U+200D). Keyword's \b only knows ASCII, so a word such as "andré", a
+// keyword run into a non-ASCII letter, has to be matched by the two Word rules
+// first. They are then treated as any other Ident or Pattern.
+const (
+	wordChars = `\p{L}\p{M}\p{N}\x{200C}\x{200D}_\-`
+	wordStart = `(?i:and|or|not)(?:[^\P{L}a-zA-Z]|\p{M})[` + wordChars + `]*`
+	globTail  = `[.*/?][` + wordChars + `.*/?]*`
+)
+
 var filterLexer = lexer.MustSimple([]lexer.SimpleRule{
 	{Name: "Whitespace", Pattern: `\s+`},
 	{Name: "String", Pattern: `"[^"]*"`},
+	{Name: "PatternWord", Pattern: wordStart + globTail},
+	{Name: "IdentWord", Pattern: wordStart},
 	{Name: "Keyword", Pattern: `(?i)(?:and|or|not)\b`},
-	{Name: "Pattern", Pattern: `[a-zA-Z0-9_\-]*[.*/?][a-zA-Z0-9_\-.*/?]*`},
-	{Name: "Ident", Pattern: `[a-zA-Z_][a-zA-Z0-9_\-]*`},
+	{Name: "Pattern", Pattern: `[` + wordChars + `]*` + globTail},
+	{Name: "Ident", Pattern: `[\p{L}_][` + wordChars + `]*`},
 	{Name: "Punct", Pattern: `[():]`},
 })
+
+// retype gives a token the type of another rule.
+func retype(name string) participle.Mapper {
+	return func(t lexer.Token) (lexer.Token, error) {
+		t.Type = filterLexer.Symbols()[name]
+		return t, nil
+	}
+}
 
 var filterParser = participle.MustBuild[Query](
 	participle.Lexer(filterLexer),
 	participle.Elide("Whitespace"),
 	participle.CaseInsensitive("Keyword", "Ident"),
 	participle.Unquote("String"),
+	participle.Map(retype("Pattern"), "PatternWord"),
+	participle.Map(retype("Ident"), "IdentWord"),
 )
 
 // ParseFilter parses a filter query string into a FilterExpr.
